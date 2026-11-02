@@ -1,9 +1,25 @@
+import io
+import time
+
 import streamlit as st
 from deep_translator import GoogleTranslator
+from deep_translator.exceptions import TooManyRequests
 from gtts import gTTS
-import io
 
 st.set_page_config(page_title="Language Translation Tool", page_icon="🌐", layout="centered")
+
+
+def translate_with_retry(text: str, source: str, target: str, retries: int = 3) -> str:
+    """Translate with a short exponential backoff to ride out transient rate limits."""
+    last_error = None
+    for attempt in range(retries):
+        try:
+            return GoogleTranslator(source=source, target=target).translate(text)
+        except TooManyRequests as e:
+            last_error = e
+            if attempt < retries - 1:
+                time.sleep(2 ** attempt)
+    raise last_error
 
 LANGUAGES = GoogleTranslator().get_supported_languages(as_dict=True)  # {name: code}
 LANG_NAMES = sorted(LANGUAGES.keys())
@@ -37,7 +53,7 @@ if translate_clicked:
         source_code = "auto" if source_name == "auto" else code_for(source_name)
         target_code = code_for(target_name)
         try:
-            translated = GoogleTranslator(source=source_code, target=target_code).translate(source_text)
+            translated = translate_with_retry(source_text, source_code, target_code)
             st.session_state.translated_text = translated
         except Exception as e:
             st.error(f"Translation failed: {e}")
